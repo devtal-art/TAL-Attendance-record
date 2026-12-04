@@ -4,7 +4,7 @@ import { GroupFilters, PageHead, Stepper } from '../components/Bits.jsx';
 import { useConfig } from '../config.jsx';
 import { LEGEND, dayTag } from '../components/dayTag.js';
 import { Row } from './Daily.jsx';
-import { WEEKDAY_LETTER, addMonths, matchesGroup, prettyDate, prettyMonth, thisMonth, todayISO } from '../utils.js';
+import { WEEKDAY_LETTER, addMonths, matchesGroup, prettyDate, prettyMonth, inactiveNote, isGoneOn, thisMonth, todayISO } from '../utils.js';
 
 // Edit one employee's attendance for one day (the same row and rules as Daily Attendance), and set whether
 // that day is a working day or a week off for them.
@@ -133,8 +133,16 @@ export default function Calendar() {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.employee._id}>
-                  <td className="sticky-col"><div className="strong">{row.employee.name}</div><div className="muted small">{cfg.shiftOf(row.shift).label} · {cfg.shiftOf(row.shift).days}</div></td>
+                  <td className="sticky-col">
+                    <div className="strong">{row.employee.name}</div>
+                    <div className="muted small">{cfg.shiftOf(row.shift).label} · {cfg.shiftOf(row.shift).days}</div>
+                    {inactiveNote(row.employee, data.meta.days[0].date, data.meta.days[data.meta.days.length - 1].date) && <div className="muted small">{inactiveNote(row.employee, data.meta.days[0].date, data.meta.days[data.meta.days.length - 1].date)}</div>}
+                  </td>
                   {data.meta.days.map((d) => {
+                    // A day the employee was inactive: crossed out, not counted, nothing to edit.
+                    if (isGoneOn(row.employee, d.date)) {
+                      return <td key={d.date} title="Inactive: not counted" className="cell gone" />;
+                    }
                     const r = row.days[d.date];
                     const o = row.off[d.date];
                     const { kind, code, tip, cls } = dayTag(r, o, cfg);

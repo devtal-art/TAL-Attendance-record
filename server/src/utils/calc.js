@@ -10,6 +10,10 @@ import { getConfig } from '../config.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 
+// The leave reason "Holiday" (leave_types key). A full day On Leave with it is a holiday, not a leave.
+export const HOLIDAY_REASON = 'holiday';
+export const isHolidayLeave = (r) => r.status === 'on_leave' && r.reason === HOLIDAY_REASON;
+
 /**
  * Describes a month: each day, which days are off, and the month-level totals.
  * @param {string} month  'YYYY-MM'
@@ -46,8 +50,17 @@ export function summarize(records, meta, { eightHourPolicy = true } = {}) {
   let overtimeMinutes = 0;
   const { fullDayMinutes } = getConfig().settings;
   const weekOffDates = new Set(meta.days.filter((d) => d.offType === 'week_off').map((d) => d.date));
+  const companyHolidayDates = new Set(meta.days.filter((d) => d.offType === 'holiday').map((d) => d.date));
+  let holidayLeaves = 0;
 
   for (const r of records) {
+    // On Leave with the reason Holiday: counted under Holidays only, not as a paid / unpaid leave, and not added to
+    // payable or deduction days. On a company holiday it is that holiday (counted below, as if nothing was marked);
+    // on the employee's week off it is just the week off.
+    if (isHolidayLeave(r)) {
+      if (!companyHolidayDates.has(r.date) && !weekOffDates.has(r.date)) holidayLeaves += 1;
+      continue;
+    }
     // Worked on the employee's week off: the whole time is overtime, and the day is not a worked / payable day.
     if (r.status === 'present' && weekOffDates.has(r.date)) {
       overtimeMinutes += r.totalMinutes || 0;
@@ -71,7 +84,7 @@ export function summarize(records, meta, { eightHourPolicy = true } = {}) {
   // Payable days = days worked + paid leaves (days that are not deduction days).
   // Week offs are NOT counted. A company holiday is counted only if nothing was marked that day
   // (a holiday that was worked or taken as leave is already in the numbers above).
-  const recordedDates = new Set(records.map((r) => r.date));
+  const recordedDates = new Set(records.filter((r) => !isHolidayLeave(r)).map((r) => r.date));
   const paidHolidays = meta.days.filter((d) => d.offType === 'holiday' && !recordedDates.has(d.date)).length;
 
   // Absent and Unpaid Leave days are fully deduction days (the employee is not paid for them).
@@ -80,6 +93,8 @@ export function summarize(records, meta, { eightHourPolicy = true } = {}) {
     paidLeaves,
     unpaidLeaves,
     overtimeMinutes,
+    holidays: meta.holidays + holidayLeaves, // company holidays + days marked On Leave · Holiday
+    holidayLeaves,
     payableDays: Math.min(meta.totalDays, daysWorked + paidLeaves + paidHolidays),
     deductionDays: unpaidLeaves,
   };

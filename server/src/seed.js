@@ -28,6 +28,7 @@ const LEAVE_TYPES = [
   leave('relaxation', 'Relaxation', 'days', false, 0, true, true, false, true, 5),       // no quota
   leave('holiday', 'Holiday', 'days', false, 0, true, false, false, true, 6),            // no quota, On Leave only
   leave('comp_off', 'Comp Off', 'days', true, 5, true, true, false, true, 7),
+  leave('bereavement_leave', 'Bereavement Leave', 'days', true, 0, true, false, false, true, 7.5), // paid, full day only, starts at 0
   leave('short_leave', 'Short Leave', 'hours', true, 10, false, true, true, true, 8),    // hourly, Present only
 ];
 

@@ -7,6 +7,8 @@ export const employeeJson = (d) => ({
   designation: d.designation || undefined,
   department: d.department || undefined,
   active: d.active !== false,
+  deactivatedOn: (d.active === false && d.deactivatedOn) || undefined, // last counted day of a deactivated employee
+  inactivePeriods: d.inactivePeriods?.length ? d.inactivePeriods.map((p) => ({ from: p.from, to: p.to })) : undefined, // past inactive days (not counted)
   shift: d.shift,
   eightHourPolicy: d.eightHourPolicy !== false, // missing = Yes (the normal 8-hour rules)
 });

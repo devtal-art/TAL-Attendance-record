@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { C, oid } from '../db.js';
 import { wrap } from '../utils/wrap.js';
 import { usedMap, balancesFor } from '../utils/balance.js';
-import { employeeJson } from '../utils/mappers.js';
+import { employeeJson, isRealDate } from '../utils/mappers.js';
+import { todayLocal, shiftDay } from '../utils/employment.js';
 import { quotaReasons, defaultAllowance, isValidShift, defaultShift, labelOf, unitOf } from '../utils/rules.js';
 
 const router = Router();
@@ -55,7 +56,8 @@ router.post('/', wrap(async (req, res) => {
 
 router.put('/:id', wrap(async (req, res) => {
   const id = oid(req.params.id);
-  if (!id || !(await C.employees.findOne({ _id: id }, { projection: { _id: 1 } }))) return res.status(404).json({ message: 'Employee not found' });
+  const before = id && (await C.employees.findOne({ _id: id }, { projection: { active: 1, deactivatedOn: 1 } }));
+  if (!before) return res.status(404).json({ message: 'Employee not found' });
 
   const { name, employeeId, designation, department, active, shift, eightHourPolicy } = req.body || {};
   if (shift !== undefined && !isValidShift(shift)) return res.status(400).json({ message: 'Unknown shift' });
@@ -66,11 +68,26 @@ router.put('/:id', wrap(async (req, res) => {
   if (employeeId !== undefined) { if (cleanCode(employeeId)) $set.employeeCode = cleanCode(employeeId); else $unset.employeeCode = ''; }
   if (designation !== undefined) { if (clean(designation)) $set.designation = clean(designation); else $unset.designation = ''; }
   if (department !== undefined) { if (clean(department)) $set.department = clean(department); else $unset.department = ''; }
-  if (active !== undefined) $set.active = !!active;
+  let $push;
+  if (active !== undefined) {
+    $set.active = !!active;
+    // Deactivating stores the last counted day (the admin's today, sent by the page; the server's today otherwise).
+    // Saving an already inactive employee (e.g. the Edit form) keeps their day.
+    if (!active && before.active !== false) $set.deactivatedOn = isRealDate(req.body.deactivatedOn) ? req.body.deactivatedOn : todayLocal();
+    // Activating: attendance counts again from the activation day (the admin's today, likewise). The days between the
+    // last counted day and the activation day are kept as an inactive period, so they stay uncounted.
+    if (active && before.active === false && before.deactivatedOn) {
+      const activatedOn = isRealDate(req.body.activatedOn) ? req.body.activatedOn : todayLocal();
+      const from = shiftDay(before.deactivatedOn, 1);
+      const to = shiftDay(activatedOn, -1);
+      if (from <= to) $push = { inactivePeriods: { from, to } };
+    }
+    if (active) $unset.deactivatedOn = '';
+  }
   if (shift !== undefined) $set.shift = shift;
   if (eightHourPolicy !== undefined) $set.eightHourPolicy = eightHourPolicy !== false;
 
-  await C.employees.updateOne({ _id: id }, Object.keys($unset).length ? { $set, $unset } : { $set });
+  await C.employees.updateOne({ _id: id }, { $set, ...(Object.keys($unset).length ? { $unset } : {}), ...($push ? { $push } : {}) });
   res.json(await loadOne(id));
 }));
 

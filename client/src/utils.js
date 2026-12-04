@@ -19,6 +19,22 @@ export const addMonths = (month, n) => {
 };
 export const prettyDate = (s) =>
   parseISO(s).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+export const shortDate = (s) =>
+  parseISO(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+/**
+ * Is `date` a day that doesn't count for this employee (after their last day while deactivated, or inside a past
+ * inactive period between deactivating and activating again)? Same rule as the server (utils/employment.js).
+ */
+export const isGoneOn = (e, date) =>
+  (!!e.deactivatedOn && date > e.deactivatedOn) || (e.inactivePeriods || []).some((p) => date >= p.from && date <= p.to);
+
+/** Short note for a register row when some days between `start` and `end` don't count, else null. */
+export function inactiveNote(e, start, end) {
+  const notes = (e.inactivePeriods || []).filter((p) => p.from <= end && p.to >= start)
+    .map((p) => (p.from === p.to ? `Inactive ${shortDate(p.from)}` : `Inactive ${shortDate(p.from)} – ${shortDate(p.to)}`));
+  if (e.deactivatedOn && e.deactivatedOn < end) notes.push(`Deactivated · last day ${shortDate(e.deactivatedOn)}`);
+  return notes.length ? notes.join(' · ') : null;
+}
 export const prettyMonth = (m) =>
   parseISO(`${m}-01`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { PageHead } from '../components/Bits.jsx';
 import { useConfig } from '../config.jsx';
-import { DEPARTMENTS, fmtNum } from '../utils.js';
+import { DEPARTMENTS, addDays, fmtNum, shortDate, todayISO } from '../utils.js';
 
 
 const OTHER = '__other__';
@@ -18,6 +18,8 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
     !f.department ? '' : DEPARTMENTS.includes(f.department) ? f.department : OTHER
   );
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false); // blocks a second submit at once (a double click / Enter lands before React re-renders)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   const pickDept = (e) => {
@@ -28,12 +30,17 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return; // already saving: one click = one employee
+    savingRef.current = true;
+    setSaving(true);
     setError('');
     try {
       await (editing ? api.put(`/employees/${initial._id}`, f) : api.post('/employees', f));
       onSaved();
     } catch (err) {
       setError(err.message);
+      savingRef.current = false; // let the admin fix the problem and try again
+      setSaving(false);
     }
   };
 
@@ -70,7 +77,7 @@ function EmployeeForm({ initial, onCancel, onSaved }) {
         {error && <div className="error">{error}</div>}
         <div className="modal-actions">
           <button type="button" onClick={onCancel}>Cancel</button>
-          <button className="primary">{editing ? 'Save changes' : 'Add'}</button>
+          <button className="primary" disabled={saving}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Add'}</button>
         </div>
       </form>
     </div>
@@ -149,7 +156,16 @@ export default function Admin() {
 
   const toggle = async (u) => {
     setError('');
-    try { await api.put(`/employees/${u._id}`, { active: !u.active }); load(); } catch (e) { setError(e.message); }
+    // Deactivating: today is their last counted day. Later days are crossed out and they leave the lists from next month.
+    // Activating: attendance counts again from today; the days they were inactive stay crossed out and uncounted.
+    const today = todayISO();
+    const gapFrom = u.deactivatedOn && addDays(u.deactivatedOn, 1);
+    const gapTo = addDays(today, -1);
+    const message = u.active
+      ? `Deactivate ${u.name}?\n\nAttendance counts up to today (${shortDate(today)}). Later days are crossed out in the Attendance Calendar and ${u.name} will not appear from next month.`
+      : `Activate ${u.name}?\n\nAttendance counts again from today (${shortDate(today)}).${gapFrom && gapFrom <= gapTo ? `\nInactive days ${shortDate(gapFrom)} – ${shortDate(gapTo)} stay crossed out and are not counted.` : ''}`;
+    if (!window.confirm(message)) return;
+    try { await api.put(`/employees/${u._id}`, u.active ? { active: false, deactivatedOn: today } : { active: true, activatedOn: today }); load(); } catch (e) { setError(e.message); }
   };
 
   const shown = list?.filter((u) => {
@@ -188,11 +204,11 @@ export default function Admin() {
                   const b = u.balances[r];
                   return <td key={r} className={`num ${b.left <= 0 ? 'neg' : ''}`}>{fmtNum(b.left)} / {fmtNum(b.allowed)}</td>;
                 })}
-                <td>{u.active ? 'Active' : 'Inactive'}</td>
+                <td>{u.active ? 'Active' : 'Inactive'}{u.deactivatedOn && <div className="muted small">Last day {shortDate(u.deactivatedOn)}</div>}</td>
                 <td className="row-actions">
                   <button className="link" onClick={() => setLeaveFor(u._id)}>Leaves</button>
                   <button className="link" onClick={() => setForm(u)}>Edit</button>
-                  <button className="link" onClick={() => toggle(u)}>{u.active ? 'Deactivate' : 'Activate'}</button>
+                  <button className={`link toggle ${u.active ? 'deactivate' : 'activate'}`} onClick={() => toggle(u)}>{u.active ? 'Deactivate' : 'Activate'}</button>
                 </td>
               </tr>
             ))}

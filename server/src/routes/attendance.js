@@ -7,6 +7,7 @@ import { employeeJson, recordJson, isRealDate, monthEnd } from '../utils/mappers
 import { buildRecord, usageOf, labelOf, unitOf, isWeekOff, weekOffDays } from '../utils/rules.js';
 import { loadHolidays } from '../utils/holidays.js';
 import { loadWeekOffOverrides, loadWeekOffOverridesOn } from '../utils/weekoffs.js';
+import { onRollFrom, isGone, countsBetween, canSaveOn, notSavableMessage, countedMeta } from '../utils/employment.js';
 
 const router = Router();
 
@@ -18,7 +19,8 @@ router.get('/daily', wrap(async (req, res) => {
   const { date } = req.query;
   if (!isRealDate(date)) return res.status(400).json({ message: 'date must be YYYY-MM-DD' });
   const [employees, records, holiday, used, extraOff] = await Promise.all([
-    C.employees.find({ active: true }, BY_NAME).sort({ name: 1 }).toArray(),
+    C.employees.find(onRollFrom(date), BY_NAME).sort({ name: 1 }).toArray()
+      .then((list) => list.filter((e) => !isGone(e, date))), // not on a day the employee was inactive
     C.attendance.find({ date }).toArray(),
     C.holidays.findOne({ date }),
     usedMap(),
@@ -45,6 +47,7 @@ router.put('/daily', wrap(async (req, res) => {
   const id = oid(employeeId);
   const employee = id && (await C.employees.findOne({ _id: id }));
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
+  if (!canSaveOn(employee, date)) return res.status(400).json({ message: notSavableMessage(employee, date) });
 
   // Leave used on every OTHER day, so re-saving this day isn't counted against itself.
   const usedElsewhere = (await usedMap({ employee: id, excludeDate: date })).get(String(id)) || {};
@@ -94,7 +97,8 @@ router.get('/monthly', wrap(async (req, res) => {
   if (!MONTH_RE.test(month)) return res.status(400).json({ message: 'month must be YYYY-MM' });
   const [holidays, employees, records, extraOffs] = await Promise.all([
     loadHolidays(month),
-    C.employees.find({ active: true }, BY_NAME).sort({ name: 1 }).toArray(),
+    C.employees.find(onRollFrom(`${month}-01`), BY_NAME).sort({ name: 1 }).toArray()
+      .then((list) => list.filter((e) => countsBetween(e, `${month}-01`, monthEnd(month)))), // not in a month they were inactive all of
     C.attendance.find({ date: { $gte: `${month}-01`, $lte: monthEnd(month) } }).toArray(),
     loadWeekOffOverrides(month),
   ]);
@@ -107,8 +111,9 @@ router.get('/monthly', wrap(async (req, res) => {
   res.json({
     meta: getMonthMeta(month, holidays),
     rows: employees.map((e) => {
-      const recs = byEmp.get(String(e._id)) || [];
-      const own = getMonthMeta(month, holidays, weekOffDays(e.shift), extraOffs.get(String(e._id)));
+      // Days the employee was inactive (after their last day, or between deactivating and activating again) don't count.
+      const recs = (byEmp.get(String(e._id)) || []).filter((r) => !isGone(e, r.date));
+      const own = countedMeta(getMonthMeta(month, holidays, weekOffDays(e.shift), extraOffs.get(String(e._id))), e);
       return {
         employee: employeeJson(e),
         shift: e.shift,
@@ -127,8 +132,9 @@ router.put('/weekoff', wrap(async (req, res) => {
   const { employee: employeeId, date, weekOff } = req.body || {};
   if (!isRealDate(date)) return res.status(400).json({ message: 'date must be YYYY-MM-DD' });
   const id = oid(employeeId);
-  const employee = id && (await C.employees.findOne({ _id: id }, { projection: { shift: 1 } }));
+  const employee = id && (await C.employees.findOne({ _id: id }, { projection: { shift: 1, name: 1, active: 1, deactivatedOn: 1, inactivePeriods: 1 } }));
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
+  if (!canSaveOn(employee, date)) return res.status(400).json({ message: notSavableMessage(employee, date) });
 
   const off = !!weekOff;
   if (off === isWeekOff(employee.shift, date)) {

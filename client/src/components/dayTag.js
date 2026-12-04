@@ -15,6 +15,7 @@ export const LEGEND = [
 ];
 
 const RELAXATION = 'relaxation'; // leave key of management's relaxation
+const HOLIDAY = 'holiday';       // leave key of the Holiday reason (counted under Holidays, see server utils/calc.js)
 
 /**
  * @param r   the day's attendance record (or undefined)
@@ -26,11 +27,12 @@ const RELAXATION = 'relaxation'; // leave key of management's relaxation
 export function dayTag(r, o, cfg) {
   const half = r?.status === 'present' && r.leaveDays === 0.5;
   const unpaidLeave = r?.status === 'on_leave' && cfg.leaveTypes.some((t) => t.key === r.reason && !t.isPaid);
+  const holidayLeave = r?.status === 'on_leave' && r.reason === HOLIDAY; // On Leave · Holiday shows as a holiday (H), not a leave
   const kind = r
-    ? (r.status === 'present' ? (half ? 'half' : 'present') : r.status === 'on_leave' ? (unpaidLeave ? 'unpaid' : 'paid') : r.status === 'p_available' ? 'unpaid' : 'absent')
+    ? (r.status === 'present' ? (half ? 'half' : 'present') : holidayLeave ? 'holiday' : r.status === 'on_leave' ? (unpaidLeave ? 'unpaid' : 'paid') : r.status === 'p_available' ? 'unpaid' : 'absent')
     : o ? (o.type === 'holiday' ? 'holiday' : 'wo') : null;
   const code = r
-    ? (r.status === 'present' ? (half ? 'P½' : 'P') : r.status === 'on_leave' ? 'L' : r.status === 'p_available' ? 'PA' : 'A')
+    ? (r.status === 'present' ? (half ? 'P½' : 'P') : holidayLeave ? 'H' : r.status === 'on_leave' ? 'L' : r.status === 'p_available' ? 'PA' : 'A')
     : o ? (o.type === 'holiday' ? 'H' : 'WO') : '';
   const tip = r
     ? [STATUS[r.status].label, r.reason && cfg.reasonLabel(r.reason), r.shortLeaveHours && `${r.shortLeaveHours}h`, r.half && (r.half === 'first' ? 'First half' : 'Second half'), r.relaxationMinutes && `${r.relaxationMinutes}m relaxed`, o && `(${o.name})`].filter(Boolean).join(' · ')

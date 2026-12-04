@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { GroupFilters, PageHead, Stepper } from '../components/Bits.jsx';
 import { useConfig } from '../config.jsx';
 import { LEGEND, dayTag } from '../components/dayTag.js';
-import { WEEKDAY_LETTER, addMonths, downloadCSV, fmtMinutes, fmtNum, matchesGroup, prettyMonth, thisMonth, todayISO } from '../utils.js';
+import { WEEKDAY_LETTER, addMonths, downloadCSV, fmtMinutes, fmtNum, matchesGroup, prettyMonth, inactiveNote, isGoneOn, thisMonth, todayISO } from '../utils.js';
 
 const Icon = ({ children }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
@@ -20,7 +20,7 @@ const ICONS = {
 const GROUPS = [
   { key: 'emp', label: 'Employee', cols: [
     { h: 'ID', left: true, cell: ({ e }) => <span className="mono">{e.employeeId || '—'}</span> },
-    { h: 'Name', left: true, cell: ({ e }) => <span className="strong">{e.name}</span> },
+    { h: 'Name', left: true, cell: ({ e, note }) => <><span className="strong">{e.name}</span>{note && <div className="muted small">{note} (not counted)</div>}</> },
     { h: 'Shift', left: true, cell: ({ shift, cfg }) => <>{cfg.shiftOf(shift).label} <span className="muted small">({cfg.shiftOf(shift).days})</span></> },
   ] },
   { key: 'month', label: 'Month', cols: [
@@ -32,7 +32,7 @@ const GROUPS = [
     { h: 'Days worked', cell: ({ s }) => fmtNum(s.daysWorked) },
     { h: 'Paid leaves', cell: ({ s }) => fmtNum(s.paidLeaves) },
     { h: 'Unpaid leaves', cell: ({ s }) => fmtNum(s.unpaidLeaves) },
-    { h: 'Holidays', cell: ({ mo }) => mo.holidays },
+    { h: 'Holidays', cell: ({ s }) => fmtNum(s.holidays) }, // company holidays + days On Leave · Holiday
     { h: 'Overtime', cell: ({ s }) => fmtMinutes(s.overtimeMinutes) },
   ] },
   { key: 'pay', label: 'Payable', cols: [
@@ -63,7 +63,7 @@ function Summary({ data }) {
         </thead>
         <tbody>
           {rows.map((row) => {
-            const ctx = { e: row.employee, shift: row.shift, mo: row.month, s: row.summary, cfg };
+            const ctx = { e: row.employee, shift: row.shift, mo: row.month, s: row.summary, cfg, note: inactiveNote(row.employee, data.meta.days[0].date, data.meta.days[data.meta.days.length - 1].date) };
             return (
               <tr key={row.employee._id}>
                 {GROUPS.flatMap((g) => g.cols.map((c, i) => (
@@ -108,8 +108,15 @@ function Register({ data }) {
           <tbody>
             {rows.map(({ employee: e, shift, off, days }) => (
               <tr key={e._id}>
-                <td className="sticky-col"><div className="strong">{e.name}</div><div className="muted small">{cfg.shiftOf(shift).label} · {cfg.shiftOf(shift).days}</div></td>
+                <td className="sticky-col">
+                  <div className="strong">{e.name}</div>
+                  <div className="muted small">{cfg.shiftOf(shift).label} · {cfg.shiftOf(shift).days}</div>
+                  {inactiveNote(e, meta.days[0].date, meta.days[meta.days.length - 1].date) && <div className="muted small">{inactiveNote(e, meta.days[0].date, meta.days[meta.days.length - 1].date)}</div>}
+                </td>
                 {meta.days.map((d) => {
+                  if (isGoneOn(e, d.date)) {
+                    return <td key={d.date} title="Inactive: not counted" className="cell gone" />;
+                  }
                   const r = days[d.date];
                   const o = off[d.date]; // this employee's week off, or a company holiday
                   const { kind, code, tip, cls } = dayTag(r, o, cfg);
@@ -150,7 +157,7 @@ export default function Monthly() {
     const { rows } = view;
     downloadCSV(`attendance-${month}.csv`, [
       ['Employee ID', 'Employee Name', 'Shift', 'Total Days', 'Working Days', 'Week Offs', 'Days Worked', 'Paid Leaves', 'Unpaid Leaves', 'Holidays', 'Overtime (h:mm)', 'Payable Days', 'Deduction Days'],
-      ...rows.map(({ employee: e, shift, month: mo, summary: s }) => [e.employeeId, e.name, cfg.shiftOf(shift).label, mo.totalDays, mo.workingDays, mo.weekOffs, s.daysWorked, s.paidLeaves, s.unpaidLeaves, mo.holidays, `${Math.floor(s.overtimeMinutes / 60)}:${String(s.overtimeMinutes % 60).padStart(2, '0')}`, s.payableDays, s.deductionDays]),
+      ...rows.map(({ employee: e, shift, month: mo, summary: s }) => [e.employeeId, e.name, cfg.shiftOf(shift).label, mo.totalDays, mo.workingDays, mo.weekOffs, s.daysWorked, s.paidLeaves, s.unpaidLeaves, s.holidays, `${Math.floor(s.overtimeMinutes / 60)}:${String(s.overtimeMinutes % 60).padStart(2, '0')}`, s.payableDays, s.deductionDays]),
     ]);
   };
 

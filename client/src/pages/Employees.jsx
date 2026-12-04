@@ -12,6 +12,7 @@ function Detail({ data }) {
   const navigate = useNavigate();
   const today = todayISO();
   const { days } = data;
+  const goneTip = 'Inactive: not counted';
   const overtimeOf = (d) => {
     const r = d.record;
     if (!r || r.status !== 'present') return 0;
@@ -46,6 +47,7 @@ function Detail({ data }) {
             <tr>
               <td className="sticky-col strong">Status</td>
               {days.map((d) => {
+                if (d.gone) return <td key={d.date} title={goneTip} className="cell gone" />;
                 const { kind, code, tip, cls } = dayTag(d.record, d.off, cfg);
                 const time = d.record?.status === 'present' ? ` · ${fmtHM(d.record.totalMinutes)}` : '';
                 return (
@@ -57,15 +59,16 @@ function Detail({ data }) {
             </tr>
             <tr>
               <td className="sticky-col strong">Hours</td>
-              {days.map((d) => (
+              {days.map((d) => (d.gone ? <td key={d.date} title={goneTip} className="cell gone" /> : (
                 <td key={d.date} className={`cell ${d.off ? 'off' : ''}`}>
                   <span className="mini">{d.record?.status === 'present' ? fmtCompact(d.record.totalMinutes) : ''}</span>
                 </td>
-              ))}
+              )))}
             </tr>
             <tr>
               <td className="sticky-col strong">Overtime</td>
               {days.map((d) => {
+                if (d.gone) return <td key={d.date} title={goneTip} className="cell gone" />;
                 const ot = overtimeOf(d);
                 return (
                   <td key={d.date} className={`cell ${d.off ? 'off' : ''}`}>

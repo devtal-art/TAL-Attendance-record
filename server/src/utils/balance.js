@@ -1,5 +1,6 @@
 import { C } from '../db.js';
 import { quotaReasons, shortLeaveKey, defaultAllowance } from './rules.js';
+import { goneRanges } from './employment.js';
 
 /**
  * Leave used so far, from the daily records (all time, no reset). Short Leave is counted in hours,
@@ -15,6 +16,13 @@ export async function usedMap({ employee, excludeDate } = {}) {
   const match = { reason: { $in: quota } };
   if (employee) match.employeeId = employee;
   if (excludeDate) match.date = { $ne: excludeDate };
+  // Records on days an employee was inactive (after their last day, or in a past inactive period) don't count.
+  const cut = await C.employees.find(
+    { $or: [{ active: false, deactivatedOn: { $exists: true } }, { 'inactivePeriods.0': { $exists: true } }], ...(employee ? { _id: employee } : {}) },
+    { projection: { active: 1, deactivatedOn: 1, inactivePeriods: 1 } }
+  ).toArray();
+  const nor = cut.flatMap((e) => goneRanges(e).map(([from, to]) => ({ employeeId: e._id, date: { $gte: from, $lte: to } })));
+  if (nor.length) match.$nor = nor;
 
   const rows = await C.attendance.aggregate([
     { $match: match },
